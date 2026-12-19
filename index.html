@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Task-aware GAT offloading</title>
+<meta name="claude:search" content="Interactive simulator of a task-aware graph attention network choosing where to run a computing task across two devices, three edge servers and a cloud. Pick a scenario or move the task sliders, run the animation, and inspect any node or link. A dark network graph sits between task controls and a panel of probabilities, decision, delay and energy. Also: edge-cloud offloading demo, pitch dashboard.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#110c1c);--ink:light-dark(#191227,#f5f2fb);--soft:light-dark(#5b5369,#b3a9c6);
+--line:light-dark(#dcd7e5,#352b48);--fill:light-dark(#f4f1f9,#1e172c);--track:light-dark(#e9e5f0,#2b2239);
+--violet:light-dark(#6a35d0,#a584ff);--onviolet:light-dark(#fff,#170c2e);
+--local:light-dark(#2a6fdb,#4b8bf0);--edge:light-dark(#11895a,#1d9d69);--cloud:light-dark(#d9660f,#d9701f);
+--good:light-dark(#0b6b43,#62d9a2);--goodbg:light-dark(#dcf5e8,#12372a);--bad:light-dark(#b3202c,#ff9aa0);--badbg:light-dark(#fde5e6,#451a22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Red Hat Display","Red Hat Text",system-ui,sans-serif}
+h1{font-size:clamp(25px,2.3vw,34px);line-height:1.08;margin:0;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+h2{font-size:17px;line-height:1.25;margin:0 0 10px;font-weight:700}
+p{margin:0}sub{font-size:.72em;line-height:0}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--violet);outline-offset:2px}
+header{padding:18px 24px 14px;display:flex;flex-wrap:wrap;gap:6px 40px;align-items:end;justify-content:space-between;max-width:1680px;margin:auto}
+header p{color:var(--soft);max-width:56ch}
+main{display:grid;grid-template-columns:286px minmax(0,1fr) 352px;gap:22px;padding:0 24px 20px;max-width:1680px;margin:auto;align-items:stretch}
+.col{display:flex;flex-direction:column;gap:18px}
+#presets{display:grid;gap:6px}
+#presets button{text-align:left;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;line-height:1.3;transition:background .15s,border-color .15s}
+#presets button:hover{border-color:var(--violet)}
+#presets b{display:block;font-weight:700}#presets span{color:var(--soft);font-size:13px}
+#presets [aria-pressed=true]{background:var(--violet);border-color:var(--violet);color:var(--onviolet)}
+#presets [aria-pressed=true] span{color:inherit}
+.field{margin-bottom:8px}
+.field label,.lab{display:flex;justify-content:space-between;font-weight:500}
+.field output{font-weight:700;font-variant-numeric:tabular-nums}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:30px;margin:0;background:none;display:block;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,var(--violet) var(--p,50%),var(--track) var(--p,50%))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--track)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--violet)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:var(--violet);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--violet)}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--violet);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--violet)}
+.seg{display:flex;background:var(--fill);border-radius:9px;padding:3px;margin-top:5px}
+.seg button{flex:1;border:0;background:none;border-radius:7px;min-height:36px;font-weight:500;padding:0 6px}
+.seg [aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.two{display:grid;gap:10px}
+.acts{display:grid;gap:8px}
+.acts button{min-height:46px;border-radius:10px;font-weight:700;border:1.5px solid var(--ink);background:none}
+.acts button:hover{background:var(--fill)}
+.acts #run{background:var(--violet);border-color:var(--violet);color:var(--onviolet);font-size:17px;min-height:50px}
+.acts #run:hover{filter:brightness(1.08)}
+/* stage: deep ink in both themes */
+#stage{background:#1a1230;color:#f6f2ff;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;flex:1}
+#steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:14px 16px 0}
+#steps button{border:0;background:#2a2045;color:#c9bde4;border-radius:9px;min-height:44px;padding:6px 12px;font-weight:600;line-height:1.2;position:relative;overflow:hidden}
+#steps button:focus-visible,#net :focus-visible{outline-color:#fff}
+#steps button i{position:absolute;inset:auto 0 0 0;height:4px;background:#b99cff;transform:scaleX(0);transform-origin:left}
+#steps .done i{transform:none}#steps .on{background:#b99cff;color:#1a1230}
+#steps .on i{background:#fff;animation:fillx var(--d,2s) linear forwards}
+@keyframes fillx{to{transform:none}}
+#say{padding:12px 20px 0;min-height:56px;font-size:16px;text-align:center;text-wrap:balance}
+#net{display:block;width:100%;flex:1;min-height:400px;height:400px}
+#net text{font-family:"Red Hat Text",system-ui,sans-serif}
+.link{cursor:pointer}.link .hit{stroke:transparent;stroke-width:24;fill:none}
+.link .base{stroke:#8577a8;stroke-width:1.75;fill:none}
+.link.wl .base{stroke-dasharray:7 6}
+.link:hover .base,.link.sel .base{stroke:#fff;stroke-width:3}
+.att{stroke:#b99cff;fill:none;stroke-linecap:round;transition:stroke-width .9s ease,opacity .6s}
+.halo{stroke:#b99cff;fill:none;stroke-linecap:round;transition:stroke-width .9s ease,opacity .6s}
+.flow{stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 20;fill:none;opacity:0}
+.attn .flow{animation:flow .9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-20.1}}
+.route{stroke:#fff;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.node{cursor:pointer;outline-offset:4px}
+.node .card{stroke-width:2;transition:stroke-width .2s}
+.node:hover .card,.node.sel .card{stroke:#fff;stroke-width:3}
+.ring{fill:none;stroke:#fff;stroke-width:4;opacity:0}
+.node.win .ring{opacity:1}
+.pulse{fill:none;stroke:#fff;stroke-width:3;opacity:0;transform-box:fill-box;transform-origin:center}
+.node.win .pulse,.node.arr .pulse{animation:pulse 1.5s ease-out infinite}
+@keyframes pulse{from{opacity:.9;transform:none}to{opacity:0;transform:scale(1.28,1.5)}}
+.tick{opacity:0}.node.win .tick{opacity:1}.node.miss .tick path{stroke:#b3202c}.node.miss .ring,.node.miss .pulse{stroke:#ff9aa0}
+#insp{background:#241a3e;padding:14px 20px 16px;min-height:154px}
+#insp h3{margin:0;font-size:16px;font-weight:700;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;justify-content:space-between}
+#insp h3 small{font-weight:400;font-size:13px;color:#c9bde4}
+#insp dl{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 16px;margin:8px 0}
+#insp dt{font-size:13px;color:#c9bde4}#insp dd{margin:0;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+#insp .vec{font-size:14px;color:#ddd2f5;font-variant-numeric:tabular-nums}
+.vec i{font-family:Georgia,serif}
+/* results */
+.prow{display:grid;grid-template-columns:54px minmax(0,1fr) 42px 74px;gap:8px;align-items:center;width:100%;border:0;background:none;text-align:left;min-height:34px;padding:0;border-radius:6px}
+.prow:hover{background:var(--fill)}
+.bar{height:16px;background:var(--track);border-radius:0 4px 4px 0;overflow:hidden;display:block}
+.bar i{display:block;height:100%;border-radius:0 4px 4px 0;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.prow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.prow .t{font-size:13px;color:var(--soft);white-space:nowrap}
+.prow.top{font-weight:700}.prow.top .t{color:var(--ink)}
+.ph{font-size:13px;color:var(--soft);min-height:0}.ph:hover{background:none}
+#dec{background:var(--violet);color:var(--onviolet);border-radius:14px;padding:14px 18px 16px;min-height:180px}
+#dec .big{font-size:29px;font-weight:800;line-height:1.1;margin:2px 0 8px}
+#dec .big small{font-size:17px;font-weight:600}
+.wait{opacity:.28;transition:opacity .4s}
+#impact{transition:opacity .4s}
+.kh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px}
+.kh b{font-size:15px}
+.badge{border-radius:99px;padding:3px 11px;font-size:14px;font-weight:700;white-space:nowrap}
+.ok{background:var(--goodbg);color:var(--good)}.no{background:var(--badbg);color:var(--bad)}
+.krow{display:grid;grid-template-columns:104px minmax(0,1fr) 66px;gap:8px;align-items:center;min-height:25px;font-size:14px}
+.krow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.krow:first-child{font-weight:700}
+.krow .bar{height:12px}
+.kb{position:relative;margin:4px 0 2px}
+.gain{font-weight:600;margin-bottom:12px}
+footer{border-top:1px solid var(--line);padding:12px 24px 28px;color:var(--soft);max-width:1680px;margin:auto;font-size:14px}
+summary{cursor:pointer;min-height:32px;color:var(--ink);font-weight:600}
+footer details p{max-width:80ch;margin:6px 0}
+@media(max-width:1120px){
+main{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.col{display:contents}
+#sp{order:1;grid-column:1/-1}.acts{order:2;grid-column:1/-1;grid-template-columns:1fr 1fr}
+#stage{order:3;grid-column:1/-1}#prob{order:4}#dec{order:5;align-self:start}#impact{order:6}#sq{order:7}
+#presets{grid-template-columns:1fr 1fr}#net{height:480px}
+}
+@media(max-width:620px){
+header,footer{padding-inline:16px}main{grid-template-columns:minmax(0,1fr);padding-inline:16px}
+#sq{order:3}#stage{order:2}#presets{gap:8px}#presets button{padding:8px 10px}
+#insp dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+#steps{gap:5px;padding:10px 10px 0}#steps button{padding:5px 4px;font-size:13px}
+#insp{padding-inline:16px}.acts button,.acts #run{font-size:15px;line-height:1.2}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>Every task finds the right computer, in time</h1>
+<p>A graph attention network reads the task and the live network, then picks the device, edge server or cloud that should run it.</p>
+</header>
+<main>
+<div class="col">
+<section id="sp"><h2>Scenarios</h2><div id="presets"></div></section>
+<section id="sq"><h2>Task <i>q</i><sub>t</sub></h2>
+<div class="field"><label for="size">Data size <output id="o-size"></output></label><input type="range" id="size" min="0" max="1000"></div>
+<div class="field"><label for="cyc">Computation <output id="o-cyc"></output></label><input type="range" id="cyc" min="0" max="1000"></div>
+<div class="field"><label for="dl">Deadline <output id="o-dl"></output></label><input type="range" id="dl" min="0" max="1000"></div>
+<div class="two">
+<div><span class="lab">Priority</span><div class="seg" id="prio" role="group" aria-label="Priority"><button data-v="0">Low</button><button data-v="1">Normal</button><button data-v="2">High</button></div></div>
+<div><span class="lab">Arrives at</span><div class="seg" id="src" role="group" aria-label="Arrives at"><button data-v="D1">Device 1</button><button data-v="D2">Device 2</button></div></div>
+</div></section>
+<section class="acts"><button id="run">Run simulation</button><button id="rand">Randomize network load</button></section>
+</div>
+<div class="col">
+<section id="stage" aria-label="Live edge–cloud graph">
+<div id="steps"><button data-s="1">Task arrives<i></i></button><button data-s="2">Attention<i></i></button><button data-s="3">Offload<i></i></button></div>
+<p id="say" aria-live="polite"></p>
+<svg id="net" role="group" aria-label="Network of two devices, three edge servers and one cloud"></svg>
+<div id="insp"></div>
+</section>
+</div>
+<div class="col">
+<section id="prob"><h2>Where should it run?</h2><div id="bars"></div></section>
+<section id="dec" aria-live="polite"></section>
+<section id="impact"><h2>Compared with a fixed rule</h2>
+<div class="kh"><b>Total delay</b><span id="badge" class="badge"></span></div><div class="kb" id="kd"></div><p class="gain" id="gd"></p>
+<div class="kh"><b>Energy per task</b></div><div class="kb" id="ke"></div><p class="gain" id="ge"></p></section>
+</div>
+</main>
+<footer>
+<details><summary>Simulated results. How the numbers are made</summary>
+<p>This demo contains no trained network. A fixed formula stands in for it, so the same task and network always give the same answer. Node and link values are sample values, not measurements.</p>
+<p>Delay = link delay + transfer time + queue wait + computing time. Energy = computing energy + transmission energy. Each place is scored on whether it meets the deadline, how fast it is, how much energy it uses and how much memory is free. Priority shifts the balance between speed and energy. A softmax turns the scores into probabilities.</p>
+<p>Violet line thickness shows how much attention reaches the arriving device through that link. At each node, attention is shared between the node itself and its neighbours.</p>
+<p>Links run at several gigabits per second, like 5G millimetre wave, Wi-Fi 7 or fibre. Moving 10 MB over a 50 Mbps link would take 1.6 seconds, so a 50 ms deadline needs links this fast.</p>
+<p>Keyboard: 1 to 4 plays a scenario, R runs again.</p></details>
+</footer>
+<script id="model">
+const N={
+D1:{name:'Device 1',type:'local',cap:12,e:1.2,wait:20,sub:'D₁'},D2:{name:'Device 2',type:'local',cap:16,e:1.1,wait:20,sub:'D₂'},
+E1:{name:'Edge-1',type:'edge',cap:140,e:.5,wait:60,sub:'E₁'},E2:{name:'Edge-2',type:'edge',cap:160,e:.5,wait:60,sub:'E₂'},E3:{name:'Edge-3',type:'edge',cap:150,e:.52,wait:60,sub:'E₃'},
+C:{name:'Cloud',type:'cloud',cap:600,e:.3,wait:40,sub:'C'}};
+// j = transmission energy in joules per MB
+const L=[['C','E1',0,.06],['C','E2',0,.06],['C','E3',0,.06],['E1','E2',0,.01],['E2','E3',0,.01],['E1','D2',0,.02],['E2','D1',0,.02],['D1','E1',1,.025],['D2','E2',1,.025],['D2','E3',1,.025]]
+ .map(([a,b,wl,j])=>({id:a+b,a,b,wl,j}));
+const baseEnv=()=>({n:{D1:{cpu:.25,mem:.6,q:.1},D2:{cpu:.3,mem:.65,q:.1},E1:{cpu:.36,mem:.7,q:.15},E2:{cpu:.35,mem:.7,q:.2},E3:{cpu:.48,mem:.6,q:.35},C:{cpu:.2,mem:.8,q:.1}},
+l:{CE1:{d:28,bw:5,loss:.002},CE2:{d:26,bw:5,loss:.002},CE3:{d:27,bw:5,loss:.002},E1E2:{d:2,bw:10,loss:.001},E2E3:{d:2,bw:10,loss:.001},E1D2:{d:3,bw:8,loss:.001},E2D1:{d:3,bw:8,loss:.001},D1E1:{d:4,bw:5,loss:.01},D2E2:{d:6,bw:4,loss:.01},D2E3:{d:5,bw:4.5,loss:.01}}});
+const other=(l,n)=>l.a===n?l.b:l.a;
+const nbrs=n=>L.filter(l=>l.a===n||l.b===n);
+const linkMs=(l,env,mb)=>env.l[l.id].d+mb*8/env.l[l.id].bw/(1-env.l[l.id].loss);
+function route(src,dst,env,mb){ // the direct link if there is one, else the fastest relay; transfer time set by the slowest link
+ const near=L.find(l=>(l.a===src&&l.b===dst)||(l.a===dst&&l.b===src));
+ let best=null;
+ const go=(n,path,seen)=>{
+  if(n===dst){const d=path.reduce((s,l)=>s+env.l[l.id].d,0),bw=Math.min(...path.map(l=>env.l[l.id].bw*(1-env.l[l.id].loss)));
+   const ms=path.length?d+mb*8/bw:0;if(!best||ms<best.ms)best={ms,path,nodes:seen};return}
+  if(path.length>3)return;
+  for(const l of near?[near]:nbrs(n)){const o=other(l,n);if(!seen.includes(o)&&(N[o].type!=='local')&&(o!=='C'||dst==='C'))go(o,[...path,l],[...seen,o])}};
+ go(src,[],[src]);return best}
+function decide(task,env){
+ const {size,cyc,dl,prio,src}=task,ids=[src,'E1','E2','E3','C'];
+ const c=ids.map((id,y)=>{const n=N[id],v=env.n[id],r=route(src,id,env,size);
+  const wait=v.q*n.wait*[1,.8,.5][prio],comp=cyc/(n.cap*(1-v.cpu))*1000;
+  const tx=r.path.reduce((s,l)=>s+l.j*size,0)+(r.path.length?.15:0);
+  return{id,y,r,net:r.ms,wait,comp,T:r.ms+wait+comp,E:cyc*n.e+tx,mem:v.mem}});
+ const eMin=Math.min(...c.map(x=>x.E)),tMin=Math.min(...c.map(x=>x.T));
+ const wT=[1,1.6,2.4][prio],wE=[2,1.4,.7][prio];
+ for(const x of c){x.ok=x.T<=dl;
+  x.s=(x.ok?0:-1.6-.6*(1-dl/x.T))-wT*(1-tMin/x.T)-wE*(1-eMin/x.E)-.8*Math.max(0,.3-x.mem)/.3}
+ // a place that misses never outranks one that meets the deadline
+ const okMin=Math.min(...c.filter(x=>x.ok).map(x=>x.s));
+ if(isFinite(okMin))for(const x of c)if(!x.ok)x.s=Math.min(x.s,Math.max(...c.filter(k=>k.ok).map(k=>k.s))-.6);
+ const z=c.reduce((s,x)=>s+Math.exp(2.6*x.s),0);for(const x of c)x.p=Math.exp(2.6*x.s)/z;
+ const win=c.reduce((a,b)=>b.p>a.p?b:a);
+ return{c,win,att:attention(task,env,c)}}
+function attention({size,dl,src},env,c){
+ // a neighbour is worth its own score, or that of a better place reached through it
+ const own=id=>(c.find(x=>x.id===id)||{s:-5}).s,
+ s=id=>id===src?own(id):Math.max(own(id),...c.filter(x=>x.r.nodes.slice(1,-1).includes(id)).map(x=>x.s-.15)),hop={[src]:0},reach={[src]:1},att={},al={};
+ let f=[src];while(f.length){const g=[];for(const n of f)for(const l of nbrs(n)){const o=other(l,n);if(!(o in hop)){hop[o]=hop[n]+1;g.push(o)}}f=g}
+ const softmax=n=>{const t=[[null,s(n)],...nbrs(n).map(l=>[l,s(other(l,n))-1.2*Math.min(2,linkMs(l,env,size)/dl)])];
+  const z=t.reduce((a,[,v])=>a+Math.exp(1.6*v),0);return t.map(([l,v])=>[l,Math.exp(1.6*v)/z])};
+ for(const n of Object.keys(hop).sort((a,b)=>hop[a]-hop[b]))for(const[l,a]of softmax(n)){if(!l)continue;const o=other(l,n);
+  if(hop[o]<hop[n])continue;const w=(reach[n]||0)*a;att[l.id]=Math.max(att[l.id]||0,w);if(hop[o]>hop[n])reach[o]=(reach[o]||0)+w}
+ return att}
+const randEnv=()=>{const r=(a,b)=>+(a+Math.random()*(b-a)).toFixed(2),e=baseEnv();
+ for(const id in e.n){const c=N[id].type==='cloud';Object.assign(e.n[id],{cpu:r(.1,c?.5:.85),mem:r(.2,.9),q:r(.02,c?.4:.85)})}
+ for(const l of L){const v=e.l[l.id];if(l.wl)Object.assign(v,{d:r(2,12),bw:r(3,8),loss:r(.002,.03)});else v.d=+(v.d*r(.9,1.15)).toFixed(1)}
+ return e};
+const P=[
+{t:'Urgent, high priority',d:'50 ms to finish a 10 MB job',task:{size:10,cyc:2,dl:50,prio:2,src:'D1'}},
+{t:'Heavy compute, relaxed deadline',d:'30× the computing, 1.5 s to finish',task:{size:40,cyc:60,dl:1500,prio:1,src:'D1'}},
+{t:'Edge-2 congested',d:'The urgent job, with Edge-2 overloaded',task:{size:10,cyc:2,dl:50,prio:2,src:'D1'},n:{E2:{cpu:.92,mem:.15,q:.95}}},
+{t:'Lightweight task',d:'Small enough for the device itself',task:{size:.2,cyc:.1,dl:60,prio:0,src:'D1'}}];
+const presetEnv=i=>{const e=baseEnv();Object.assign(e.n,P[i].n);return e};
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),col={local:'#4b8bf0',edge:'#2fb27c',cloud:'#f08a3c'},vr=t=>`var(--${t})`;
+const R={size:[.1,100],cyc:[.1,100],dl:[10,3000]};
+const toV=(k,x)=>R[k][0]*(R[k][1]/R[k][0])**(x/1000),toX=(k,v)=>Math.round(1000*Math.log(v/R[k][0])/Math.log(R[k][1]/R[k][0]));
+const ms=v=>v<10?v.toFixed(1)+' ms':v<1000?Math.round(v)+' ms':(v/1000).toFixed(v<9950?2:1)+' s';
+const J=v=>v<10?v.toFixed(2)+' J':v.toFixed(v<100?1:0)+' J',pc=v=>Math.round(v*100)+'%';
+const sig=v=>v<1?v.toFixed(2):v<10?v.toFixed(1):String(Math.round(v));
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+let S={task:{...P[0].task},env:presetEnv(0),preset:0,rnd:false},res,stage=4,sel=null,pin=null,tok=0,geo={},paths={};
+
+const ICON={local:'<rect x="5" y="1" width="14" height="22" rx="3"/><path d="M10 19.5h4"/>',lap:'<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M0.5 20h23"/>',
+edge:'<rect x="2" y="2" width="20" height="5.5" rx="1.2"/><rect x="2" y="9.25" width="20" height="5.5" rx="1.2"/><rect x="2" y="16.5" width="20" height="5.5" rx="1.2"/><path d="M5.5 4.75h.1M5.5 12h.1M5.5 19.25h.1M14 4.75h4.5M14 12h4.5M14 19.25h4.5"/>',
+cloud:'<path d="M7 20a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.8 9.6 5.2 5.2 0 0 1 18 20z"/>'};
+const busy=v=>Math.max(v.cpu,v.q);
+
+function drawNet(){
+ const svg=$('net'),W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+ const sm=W<560,cw=sm?Math.min(104,(W-28)/3):Math.min(168,W*.23),ch=sm?68:80,mx=cw/2+(sm?8:26);
+ geo={cw,ch,C:[W/2,ch/2+22],E1:[mx,H*.5],E2:[W/2,H*.5],E3:[W-mx,H*.5],D1:[W*(sm?.24:.29),H-ch/2-26],D2:[W*(sm?.76:.71),H-ch/2-26]};
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const ln=(l,c,x='')=>`<line class="${c}" x1="${geo[l.a][0]}" y1="${geo[l.a][1]}" x2="${geo[l.b][0]}" y2="${geo[l.b][1]}" ${x}/>`;
+ const kw=W<640?'':`<g font-size="13" fill="#c9bde4"><path d="M18 24h30" stroke="#8577a8" stroke-width="2"/><text x="56" y="28">Wired, steady delay</text><path d="M18 46h30" stroke="#8577a8" stroke-width="2" stroke-dasharray="7 6"/><text x="56" y="50">Wireless, variable delay</text><g text-anchor="end"><text x="${W-18}" y="28">Bar in each box: how busy it is</text><text x="${W-18}" y="50">(CPU or queue, the higher)</text></g></g>`;
+ svg.innerHTML=kw+L.map(l=>`<g class="link ${l.wl?'wl':''}" data-l="${l.id}" tabindex="0" role="button" aria-label="Link ${N[l.a].name} to ${N[l.b].name}">${ln(l,'halo','opacity="0"')}${ln(l,'att','opacity="0"')}${ln(l,'base')}${ln(l,'flow')}${ln(l,'hit')}</g>`).join('')
+ +'<path id="route" class="route" d="" opacity="0"/><g id="tags" pointer-events="none"></g>'
+ +Object.entries(N).map(([id,n])=>{const[x,y]=geo[id],w=cw,h=ch,k=col[n.type],ic=id==='D2'?ICON.lap:ICON[n.type],z=sm?20:28;
+  return`<g class="node" data-n="${id}" tabindex="0" role="button" aria-label="${n.name}" transform="translate(${x-w/2} ${y-h/2})">
+<rect class="pulse" x="-6" y="-6" width="${w+12}" height="${h+12}" rx="18"/><rect class="ring" x="-7" y="-7" width="${w+14}" height="${h+14}" rx="19"/>
+<rect class="card" width="${w}" height="${h}" rx="13" fill="#2a2045" stroke="${k}"/>
+<svg x="${sm?8:14}" y="${sm?11:13}" width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="${k}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ic}</svg>
+<text x="${sm?33:52}" y="${sm?26:33}" fill="#fff" font-weight="700" font-size="${sm?14:17}">${n.name}</text>
+<rect x="${sm?8:14}" y="${h-21}" width="${w-(sm?52:66)}" height="7" rx="3.5" fill="#463964"/><rect class="ld" x="${sm?8:14}" y="${h-21}" width="0" height="7" rx="3.5" fill="${k}" data-w="${w-(sm?52:66)}"/>
+<text class="lt" x="${w-(sm?7:13)}" y="${h-13}" text-anchor="end" font-size="13" fill="#ddd2f5"></text>
+<g class="tick" transform="translate(${w-4} 4)"><circle r="13" fill="#fff"/><path d="M-5.5 .5l4 4 7-8.5" fill="none" stroke="#0b6b43" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g></g>`}).join('')
+ +'<g id="pkt" opacity="0" pointer-events="none"><circle r="24" fill="#fff" opacity=".22"/><circle r="16" fill="#fff"/><path d="M-6-8h8l4 4v12h-12zM-3 0h6M-3 4h6" fill="none" stroke="#6a35d0" stroke-width="2" stroke-linejoin="round"/></g>';
+ svg.querySelectorAll('.node,.link').forEach(g=>{const id=g.dataset.n||g.dataset.l;
+  g.onpointerenter=()=>{sel=id;inspect()};g.onpointerleave=()=>{sel=null;inspect()};g.onfocus=()=>{if(g.matches(':focus-visible')){sel=id;inspect()}};g.onblur=()=>{sel=null;inspect()};
+  g.onclick=()=>{pin=pin===id?null:id;inspect()};g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();g.onclick()}}});
+ paint()}
+
+const pos=(nodes,t)=>{const p=nodes.map(n=>geo[n]),seg=p.slice(1).map((q,i)=>Math.hypot(q[0]-p[i][0],q[1]-p[i][1]));let d=t*seg.reduce((a,b)=>a+b,0);
+ for(let i=0;i<seg.length;i++){if(d<=seg[i]||i===seg.length-1){const k=Math.min(1,d/seg[i]);return[p[i][0]+(p[i+1][0]-p[i][0])*k,p[i][1]+(p[i+1][1]-p[i][1])*k]}d-=seg[i]}return p[0]};
+const put=(x,y,o=1)=>{const k=$('pkt');if(k){k.setAttribute('transform',`translate(${x} ${y})`);k.setAttribute('opacity',o)}};
+
+function paint(){ // everything that follows from S, res and stage
+ const svg=$('net'),{win,c,att}=res,src=S.task.src,show=stage>=2;
+ svg.classList.toggle('attn',stage===2);
+ L.forEach(l=>{const g=svg.querySelector(`[data-l="${l.id}"]`);if(!g)return;const w=show?att[l.id]||0:0,[h,a,,f]=g.children;
+  a.style.strokeWidth=w<.01?0:1.5+w*15;a.style.opacity=w<.01?0:.35+.65*Math.min(1,w*1.8);h.style.strokeWidth=w<.01?0:8+w*34;h.style.opacity=w<.01?0:.1+w*.3;
+  const fwd=l.a!==src&&res.hop[l.b]<=res.hop[l.a];f.style.opacity=stage===2&&w>.04?1:0;f.style.animationDirection=fwd?'normal':'reverse'});
+ const T=$('tags');if(T)T.innerHTML=show?nbrs(src).filter(l=>(att[l.id]||0)>=.05).map(l=>{const o=other(l,src),a=geo[src],b=geo[o],k=.4,x=a[0]+(b[0]-a[0])*k,y=a[1]+(b[1]-a[1])*k;
+  return`<g transform="translate(${x} ${y})"><rect x="-23" y="-12" width="46" height="24" rx="12" fill="#b99cff"/><text text-anchor="middle" y="5" font-size="14" font-weight="700" fill="#1a1230">${pc(att[l.id])}</text></g>`}).join(''):'';
+ const rt=$('route');if(rt){const p=win.r.nodes.map(n=>geo[n]);rt.setAttribute('d',p.length>1?'M'+p.map(q=>q.join(' ')).join('L'):'');rt.setAttribute('opacity',stage>=3?1:0)}
+ svg.querySelectorAll('.node').forEach(g=>{const id=g.dataset.n,b=busy(S.env.n[id]),r=g.querySelector('.ld');r.setAttribute('width',Math.max(7,b*r.dataset.w));r.setAttribute('fill',b>.8?'#ff7a85':col[N[id].type]);
+  g.querySelector('.lt').textContent=pc(b);g.classList.toggle('win',stage===4&&id===win.id);g.classList.toggle('miss',!win.ok);g.classList.toggle('arr',stage===1&&id===src);g.querySelector('.tick path').setAttribute('d',win.ok?'M-5.5 .5l4 4 7-8.5':'M-4.5-4.5l9 9M4.5-4.5l-9 9')});
+ if($('pkt')){const s=geo[src];if(stage===1||stage===2)put(s[0]-geo.cw/2+4,s[1]-geo.ch/2);else if(stage===4)put(0,0,0)}
+ document.querySelectorAll('#steps button').forEach(b=>{const n=+b.dataset.s;b.className=n===stage?'on':n<stage?'done':''});
+ panel();inspect();say()}
+
+function say(){const w=res.win,n=w.id==='C'?'the cloud':N[w.id].name,hops=w.r.nodes.slice(1,-1).map(i=>N[i].name);
+ const top=[...res.c].sort((a,b)=>b.p-a.p);
+ $('say').textContent=stage===1?`A ${sig(S.task.size)} MB task arrives at ${N[S.task.src].name}. It must finish within ${ms(S.task.dl)}.`
+ :stage===2?w.y?'The model weighs every neighbour for this task. Thicker lines get more attention.':`The model weighs every neighbour, but most attention stays on ${n} itself.`
+ :stage===3?(w.y?`The task travels to ${n}${hops.length?' through '+hops.join(' and '):''}.`:`The task stays on ${n}. Nothing is sent.`)
+ :`${cap(n)} runs the task in ${ms(w.T)}. ${w.ok?'Deadline met.':'No option can meet this deadline, so this is the closest balance.'}`}
+
+function panel(){const{c,win}=res,show=stage>=2,done=stage>=3,task=S.task;
+ $('bars').innerHTML||($('bars').innerHTML='<div class="prow ph"><span></span><span>Probability</span><em></em><span>Est. delay</span></div>'+c.map((x,i)=>`<button class="prow" data-i="${i}"><span></span><span class="bar"><i style="width:0;background:${vr(i?i<4?'edge':'cloud':'local')}"></i></span><em></em><span class="t"></span></button>`).join(''));
+ document.querySelectorAll('#bars button').forEach((b,i)=>{const x=c[i];b.children[0].textContent=i?N[x.id].name:'Local';b.querySelector('i').style.width=show?x.p*100+'%':0;b.children[2].textContent=show?x.p.toFixed(2):'–';
+  b.children[3].textContent=show?(x.ok?'✓ ':'✕ ')+ms(x.T):'–';b.children[3].style.color=show&&!x.ok?'var(--bad)':'';b.classList.toggle('top',done&&x===win);b.setAttribute('aria-label',`${N[x.id].name}: probability ${x.p.toFixed(2)}, ${ms(x.T)}, ${x.ok?'meets':'misses'} the deadline`)});
+ $('dec').innerHTML=done?`<span>Offloading decision</span><p class="big">${win.y?N[win.id].name:'Local device'} <small>(y = ${win.y})</small></p><p>${why()}</p>`
+  :`<span>Offloading decision</span><p class="big">${stage===2?'Scoring options':'Reading the task'}</p><p>${stage===2?'Comparing five places to run the task.':'Size, computation, deadline and priority.'}</p>`;
+ $('impact').classList.toggle('wait',!done);
+ const loc=c[0],cl=c[4],b=$('badge');b.textContent=win.ok?'✓ Deadline met':'✕ Deadline missed';b.className='badge '+(win.ok?'ok':'no');
+ const rows=(k,f,dl)=>{const v=[['GAT choice',win,'violet'],['Always local',loc,'local'],['Always cloud',cl,'cloud']],m=Math.max(...v.map(x=>x[1][k]));
+  return v.map(([t,x,q])=>`<div class="krow"><span>${t}</span><span class="bar"><i style="width:${Math.max(1.5,x[k]/m*100)}%;background:${vr(q)}"></i></span><em${dl&&!x.ok?' style="color:var(--bad)"':''}>${dl&&!x.ok?'✕ ':''}${f(x[k])}</em></div>`).join('')};
+ $('kd').innerHTML=rows('T',ms,1);$('ke').innerHTML=rows('E',J);
+ const rel=(a,b,up,dn)=>{const r=b/a;return Math.abs(r-1)<.02?'about the same as':r>=2?`${r.toFixed(1)}× ${up} than`:r>1?`${Math.round((1-a/b)*100)}% ${up==='faster'?'less time':'less energy'} than`:`${Math.round((a/b-1)*100)}% ${dn} than`};
+ const sent=(k,up,dn)=>win===loc?`Same as always local; ${rel(win[k],cl[k],up,dn)} always cloud.`:win===cl?`Same as always cloud; ${rel(win[k],loc[k],up,dn)} always local.`:cap(`${rel(win[k],loc[k],up,dn)} always local, ${rel(win[k],cl[k],up,dn)} always cloud.`);
+ $('gd').textContent=sent('T','faster','more time');
+ $('ge').textContent=sent('E','more efficient','more energy')}
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+
+function why(){const{c,win:w}=res,n=w.id==='C'?'the cloud':w.y?N[w.id].name:'the device',dl=ms(S.task.dl),o=c.filter(x=>x!==w),ok=c.filter(x=>x.ok),out=[];
+ if(!w.ok)return`Nothing can finish within ${dl} right now. ${cap(n)} gives the best balance, at ${ms(w.T)}. A longer deadline or a lighter network load could fix this.`;
+ const fast=o.every(x=>x.T>=w.T),lean=o.every(x=>x.E>=w.E);
+ out.push(ok.length===1?`Selected because it is the only place that can meet the ${dl} deadline, finishing in ${ms(w.T)}.`:`Selected because it finishes in ${ms(w.T)}, inside the ${dl} deadline${fast&&lean?', and is both the fastest and the lowest-energy option':fast?', and is the fastest option':lean?', for the least energy':''}.`);
+ const hot=c.find(x=>x!==w&&busy(S.env.n[x.id])>.8&&x.y);
+ if(hot)out.push(`${hot.id==='C'?'The cloud':N[hot.id].name} is overloaded and would take ${ms(hot.T)}.`);
+ else if(!w.y){if(lean)out.push('Sending it elsewhere would use more energy.')}
+ else if(w.id==='C')out.push(`Its extra computing power outweighs the ${ms(w.net)} trip.`);
+ else if(S.env.n[w.id].q<=.3)out.push(`Its queue is short, at ${pc(S.env.n[w.id].q)}.`);
+ return out.join(' ')}
+
+function inspect(){const id=sel||pin||(stage>=3?res.win.id:S.task.src),node=N[id];
+ document.querySelectorAll('.node,.link').forEach(g=>g.classList.toggle('sel',(g.dataset.n||g.dataset.l)===(sel||pin)));
+ const dl=a=>'<dl>'+a.map(([t,d])=>`<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')+'</dl>',hint=`<small>${pin&&!sel?'Pinned. Click it again to release':'Hover or click any node or link'}</small>`;
+ if(node){const v=S.env.n[id],x=res.c.find(k=>k.id===id),hot={local:'1, 0, 0',edge:'0, 1, 0',cloud:'0, 0, 1'}[node.type];
+  $('insp').innerHTML=`<h3>${node.name}${hint}</h3>`+dl([['CPU in use',pc(v.cpu)],['Memory free',pc(v.mem)],['Queue',pc(v.q)],['Capacity',node.cap+' Gcycles/s'],['Energy',node.e+' J/Gcycle']])
+  +`<p class="vec"><i>x</i><sub>${node.sub}</sub> = [${hot}, ${[v.cpu,v.mem,v.q,node.cap/600,node.e/1.2].map(z=>z.toFixed(2)).join(', ')}]${x&&stage>=2?` &nbsp; If run here: ${x.y?ms(x.net)+' network + ':''}${ms(x.wait)} queue + ${ms(x.comp)} computing = <b>${ms(x.T)}</b>`:''}</p>`}
+ else{const l=L.find(k=>k.id===id),v=S.env.l[id];
+  $('insp').innerHTML=`<h3>${N[l.a].name} to ${N[l.b].name}${hint}</h3>`+dl([['Type',l.wl?'Wireless':'Wired'],['Delay',ms(v.d)],['Bandwidth',v.bw.toFixed(1)+' Gbps'],['Packet loss',(v.loss*100).toFixed(1)+'%'],['Attention',stage>=2?pc(res.att[id]||0):'–']])
+  +`<p class="vec"><i>e</i><sub>${N[l.a].sub}${N[l.b].sub}</sub> = [${v.d.toFixed(1)}, ${(v.bw*1000).toFixed(0)}, ${v.loss.toFixed(3)}] &nbsp; delay in ms, bandwidth in Mbps, loss rate</p>`}}
+
+function solve(){res=decide(S.task,S.env);const h={[S.task.src]:0};let f=[S.task.src];while(f.length){const g=[];for(const n of f)for(const l of nbrs(n)){const o=other(l,n);if(!(o in h)){h[o]=h[n]+1;g.push(o)}}f=g}res.hop=h}
+function controls(){const t=S.task;for(const k in R){const e=$(k),x=toX(k,t[k]);e.value=x;e.style.setProperty('--p',x/10+'%')}
+ $('o-size').textContent=sig(t.size)+' MB';$('o-cyc').textContent=sig(t.cyc)+' × 10⁹ cycles';$('o-dl').textContent=ms(t.dl);
+ for(const k of['size','cyc','dl'])$(k).setAttribute('aria-valuetext',$('o-'+k).textContent);
+ document.querySelectorAll('#prio button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===t.prio));
+ document.querySelectorAll('#src button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===t.src));
+ document.querySelectorAll('#presets button').forEach((b,i)=>b.setAttribute('aria-pressed',i===S.preset))}
+function live(){tok++;stage=4;solve();controls();paint();window.claude?.hot?.snapshot?.(()=>S)}
+
+const DUR={1:1700,2:2900,3:2000},go=(n,k,once)=>{ // play stage n; once = stop on it
+ if(k!==tok)return;stage=n;if(n<4)$('steps').children[n-1].style.setProperty('--d',DUR[n]+'ms');paint();if(n===4)return;
+ if(n===3){const t0=performance.now(),nodes=res.win.r.nodes,d=DUR[3]-350,mv=now=>{if(k!==tok||stage!==3)return;const t=Math.max(0,Math.min(1,(now-t0)/d)),e=t<.5?2*t*t:1-2*(1-t)**2;
+   if(nodes.length>1)put(...pos(nodes,e));else{const s=geo[nodes[0]];put(s[0],s[1]-geo.ch/2*(1-e),1)}if(t<1)requestAnimationFrame(mv)};requestAnimationFrame(mv)}
+ if(!once||n===3)setTimeout(()=>go(n+1,k),DUR[n])};
+function run(){solve();controls();window.claude?.hot?.snapshot?.(()=>S);const k=++tok;if(still.matches){stage=4;paint();return}go(1,k);
+ if(innerWidth<=1120)$('stage').scrollIntoView({behavior:'smooth',block:'nearest'})}
+function play(i){S={task:{...P[i].task},env:presetEnv(i),preset:i};pin=null;run()}
+
+$('presets').innerHTML=P.map(p=>`<button><b>${p.t}</b><span>${p.d}</span></button>`).join('');
+[...$('presets').children].forEach((b,i)=>b.onclick=()=>play(i));
+for(const k in R)$(k).oninput=e=>{const v=toV(k,+e.target.value);S.task[k]=+v.toPrecision(2);S.preset=-1;live()};
+for(const k of['prio','src'])$(k).onclick=e=>{const v=e.target.dataset.v;if(v){S.task[k]=k==='prio'?+v:v;S.preset=-1;live()}};
+$('run').onclick=run;
+$('rand').onclick=()=>{
+ S.env=randEnv();S.preset=-1;live()};
+$('steps').onclick=e=>{const n=+e.target.closest('button')?.dataset.s;if(n){solve();go(n,++tok,true)}};
+$('bars').onpointerover=$('bars').onfocusin=e=>{const b=e.target.closest('button');if(b){sel=res.c[b.dataset.i].id;inspect()}};
+$('bars').onpointerleave=()=>{sel=null;inspect()};
+$('bars').onclick=e=>{const b=e.target.closest('button');if(b){const id=res.c[b.dataset.i].id;pin=pin===id?null:id;inspect()}};
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(P[+e.key-1])play(+e.key-1);else if(e.key==='r'||e.key==='R')run()});
+const start=d=>{if(d?.task&&d?.env)S=d;solve();controls();paint();const ro=new ResizeObserver(drawNet);ro.observe($('net'))};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
